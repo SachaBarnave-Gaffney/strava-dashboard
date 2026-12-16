@@ -4,6 +4,8 @@
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
+**[Live demo](https://strava-dashboard-brxwebtykxcm9fdjzipfbn.streamlit.app/)** (synthetic data, no account needed)
+
 A training dashboard for Strava activities and Apple Watch walks, built to answer one question:
 **can my recent training predict how efficient my next session will be?**
 
