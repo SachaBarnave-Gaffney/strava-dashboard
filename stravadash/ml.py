@@ -313,6 +313,7 @@ def to_markdown(r: Results) -> str:
         lines.append(f"| {row.model}{mark} | {row.mae_pct:.2f}% | {row.rmse:.4f} | {row.r2:.2f} | "
                      f"{row.vs_banister_pct:+.0f}% | {row.vs_baseline_pct:+.0f}% | "
                      f"{row.cv_mae_pct:.2f} ± {row.cv_sd:.2f} |")
+    lines += ["", "*Coded with the help of Claude Code.*"]
     return "\n".join(lines) + "\n"
 
 

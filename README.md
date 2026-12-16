@@ -130,6 +130,10 @@ ruff check .
 - Heatmap of routes from activity polylines
 - SQLite storage plus a scheduled sync (GitHub Actions cron)
 
+## Credits
+
+Coded with the help of [Claude Code](https://claude.com/claude-code).
+
 ## License
 
 MIT

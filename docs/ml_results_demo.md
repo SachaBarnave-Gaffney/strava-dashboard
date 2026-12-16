@@ -20,3 +20,5 @@ Sessions: 382 runs with heart rate · train 286 · held-out test 96 (21 May 2026
 | Random forest | 1.28% | 0.0224 | 0.76 | +51% | +52% | 1.55 ± 0.43 |
 | Gradient boosting **(best by CV)** | 1.25% | 0.0220 | 0.77 | +52% | +53% | 1.46 ± 0.35 |
 | Banister + gradient boosting | 1.25% | 0.0221 | 0.77 | +53% | +53% | 1.52 ± 0.40 |
+
+*Coded with the help of Claude Code.*
