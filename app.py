@@ -104,13 +104,15 @@ if df.empty:
 
 tot = m.totals(df)
 weekly = m.weekly_summary(df)
-this_week, change = m.week_over_week(weekly)
+latest_week, change = m.week_over_week(weekly)
 k1, k2, k3, k4, k5 = st.columns(5)
 k1.metric("Distance", f"{tot['distance_km']:,.0f} km")
 k2.metric("Activities", f"{tot['activities']}")
 k3.metric("Moving time", f"{tot['hours']:,.0f} h")
 k4.metric("Average pace", f"{m.format_pace(tot['avg_pace'])} /km")
-k5.metric("This week", f"{this_week:.1f} km", f"{change:+.0f}% vs last week")
+# Named by date: the latest week with activities is not always the current one.
+k5.metric(f"Week of {weekly.week.iloc[-1]:%d %b}", f"{latest_week:.1f} km",
+          None if change is None else f"{change:+.0f}% vs week before")
 
 # --- charts --------------------------------------------------------------------
 st.plotly_chart(charts.weekly_distance(weekly), width="stretch")

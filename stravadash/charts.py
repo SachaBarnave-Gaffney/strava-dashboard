@@ -103,7 +103,7 @@ def model_comparison(holdout: pd.DataFrame, best: str) -> go.Figure:
         hovertemplate="%{y}<br>MAE <b>%{x:.2f}%</b> of mean efficiency<br>%{customdata[0]:+.0f}% vs Banister"
                       " · R² %{customdata[1]:.2f}<extra></extra>", showlegend=False))
     fig = _layout(fig, "Prediction error on held-out sessions (lower is better)", "")
-    fig.update_xaxes(title="mean absolute error, % of average efficiency", showgrid=True, gridcolor=GRID,
+    fig.update_xaxes(title="mean error (% of average)", showgrid=True, gridcolor=GRID,
                      range=[0, d.mae_pct.max() * 1.35])
     fig.update_yaxes(gridcolor="rgba(0,0,0,0)")
     return fig
@@ -120,4 +120,6 @@ def prediction_trace(pred: pd.DataFrame, best: str) -> go.Figure:
                     hovertemplate=f"{best} %{{y:.3f}}<extra></extra>")
     fig.add_scatter(x=pred.date, y=pred["Banister (fitted)"], mode="lines", name="Banister (fitted)",
                     line=dict(color=ORANGE, width=2), hovertemplate="Banister %{y:.3f}<extra></extra>")
-    return _layout(fig, "Held-out sessions: actual vs predicted efficiency", "metres per heartbeat")
+    fig = _layout(fig, "Held-out sessions: actual vs predicted efficiency", "metres per heartbeat")
+    fig.update_layout(legend=dict(y=-0.15, yanchor="top", x=0, xanchor="left"))    # long names: keep off the title
+    return fig

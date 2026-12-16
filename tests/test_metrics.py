@@ -73,7 +73,8 @@ def test_weekly_summary_fills_empty_weeks(df):
 def test_week_over_week(df):
     w = m.weekly_summary(m.filter_activities(df, ["Run"]))
     this, change = m.week_over_week(w)
-    assert this == 20 and change == 0.0  # previous week was 0 km -> no % change
+    assert this == 20 and change is None  # previous week was 0 km -> no % change
+    assert m.week_over_week(w.iloc[:2]) == (0.0, -100.0)
 
 
 # --- load ---------------------------------------------------------------------------

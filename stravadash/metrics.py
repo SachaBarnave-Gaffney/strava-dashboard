@@ -89,13 +89,13 @@ def weekly_summary(df: pd.DataFrame) -> pd.DataFrame:
     return g.reset_index()
 
 
-def week_over_week(weekly: pd.DataFrame) -> tuple[float, float]:
-    """(this week km, change vs previous week in %)."""
+def week_over_week(weekly: pd.DataFrame) -> tuple[float, float | None]:
+    """(km in the latest week, change vs the week before in %, or None if that week was empty)."""
     if weekly.empty:
-        return 0.0, 0.0
+        return 0.0, None
     this = float(weekly.distance_km.iloc[-1])
     prev = float(weekly.distance_km.iloc[-2]) if len(weekly) > 1 else 0.0
-    change = (this - prev) / prev * 100 if prev else 0.0
+    change = (this - prev) / prev * 100 if prev else None
     return this, change
 
 
