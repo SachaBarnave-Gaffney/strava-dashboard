@@ -34,7 +34,7 @@ def weekly_distance(weekly: pd.DataFrame) -> go.Figure:
     fig.add_bar(x=weekly.week, y=weekly.distance_km, name="Weekly distance", marker_color=BLUE,
                 marker_cornerradius=4, customdata=weekly[["activities", "hours", "long_km"]],
                 hovertemplate="Week of %{x|%d %b %Y}<br><b>%{y:.1f} km</b> · %{customdata[0]} activities"
-                              "<br>%{customdata[1]:.1f} h · long run %{customdata[2]:.1f} km<extra></extra>")
+                              "<br>%{customdata[1]:.1f} h · longest %{customdata[2]:.1f} km<extra></extra>")
     fig.add_scatter(x=weekly.week, y=rolling, name="4-week average", mode="lines",
                     line=dict(color=ORANGE, width=2), hovertemplate="4-wk avg %{y:.1f} km<extra></extra>")
     return _layout(fig, "Weekly distance", "km")
@@ -44,7 +44,7 @@ def pace_trend(df: pd.DataFrame) -> go.Figure:
     d = df.dropna(subset=["pace"]).set_index("date").sort_index()
     trend = d.pace.rolling("30D", min_periods=4).mean()
     fig = go.Figure()
-    fig.add_scatter(x=d.index, y=d.pace, mode="markers", name="Run",
+    fig.add_scatter(x=d.index, y=d.pace, mode="markers", name="Activity",
                     marker=dict(color=MUTED, size=8, line=dict(color="white", width=1)),
                     customdata=d[["name", "distance_km"]],
                     hovertemplate="%{customdata[0]} · %{x|%d %b}<br>%{customdata[1]:.1f} km at "
@@ -110,7 +110,7 @@ def model_comparison(holdout: pd.DataFrame, best: str) -> go.Figure:
 
 
 def prediction_trace(pred: pd.DataFrame, best: str) -> go.Figure:
-    """Actual efficiency of each held-out run vs the best model and the fitted Banister model."""
+    """Actual efficiency of each held-out session vs the best model and the fitted Banister model."""
     fig = go.Figure()
     fig.add_scatter(x=pred.date, y=pred.actual, mode="markers", name="Actual",
                     marker=dict(color=MUTED, size=8, line=dict(color="white", width=1)),
@@ -120,4 +120,4 @@ def prediction_trace(pred: pd.DataFrame, best: str) -> go.Figure:
                     hovertemplate=f"{best} %{{y:.3f}}<extra></extra>")
     fig.add_scatter(x=pred.date, y=pred["Banister (fitted)"], mode="lines", name="Banister (fitted)",
                     line=dict(color=ORANGE, width=2), hovertemplate="Banister %{y:.3f}<extra></extra>")
-    return _layout(fig, "Held-out runs: actual vs predicted efficiency", "metres per heartbeat")
+    return _layout(fig, "Held-out sessions: actual vs predicted efficiency", "metres per heartbeat")

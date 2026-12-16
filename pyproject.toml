@@ -1,7 +1,7 @@
 [project]
 name = "stravadash"
 version = "0.1.0"
-description = "Personal Strava training dashboard: weekly volume, pace trend, HR zones, fitness/fatigue and race predictions."
+description = "Personal training dashboard for Strava and Apple Health: weekly volume, pace trend, HR zones, fitness/fatigue and race predictions."
 requires-python = ">=3.10"
 
 [tool.pytest.ini_options]

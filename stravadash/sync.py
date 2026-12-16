@@ -11,10 +11,20 @@ from datetime import datetime
 
 from dotenv import load_dotenv
 
-from .client import DEFAULT_CACHE, StravaClient, StravaCredentials, load_cache, merge_activities, save_cache
+from .client import (
+    DEFAULT_CACHE,
+    StravaClient,
+    StravaCredentials,
+    is_apple,
+    load_cache,
+    merge_activities,
+    save_cache,
+)
 
 
 def latest_timestamp(activities: list[dict]) -> int | None:
+    """Where to resume the Strava download. Apple walks are ignored: they say nothing about Strava."""
+    activities = [a for a in activities if not is_apple(a)]
     if not activities:
         return None
     last = max(a["start_date_local"] for a in activities)
@@ -29,7 +39,9 @@ def main() -> None:
 
     load_dotenv()
     client = StravaClient(StravaCredentials.from_env())
-    cached = [] if args.full else load_cache()
+    cached = load_cache()
+    if args.full:
+        cached = [a for a in cached if is_apple(a)]      # Strava can't give these back
     new = client.activities(after=latest_timestamp(cached))
     merged = merge_activities(cached, new)
     save_cache(merged)

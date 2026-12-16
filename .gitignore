@@ -18,3 +18,6 @@ venv/
 __pycache__/
 .idea/
 .DS_Store
+# scores computed from personal data (the demo results are committed)
+docs/ml_results.md
+docs/ml_results.json

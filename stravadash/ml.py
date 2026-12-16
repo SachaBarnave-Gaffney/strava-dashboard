@@ -1,18 +1,24 @@
-"""Predict how efficient a run will be from training history, and compare models honestly.
+"""Predict how efficient a run (or walk) will be from training history, and compare models honestly.
 
 Target: aerobic efficiency of a run = metres covered per heartbeat
         (distance / moving time / average HR). Higher = fitter / fresher.
 
 Models compared (all trained only on the past, evaluated on later sessions):
   - Mean baseline          : average efficiency of the training sessions
-  - Recent form            : average efficiency of the previous 5 runs
+  - Recent form            : average efficiency of the previous 5 sessions
+  - Pace only              : linear model on the session's own speed (see note)
   - Banister (fitted)      : p0 + k1·fitness − k2·fatigue, with both time constants fitted
   - Ridge regression       : linear model on all features
   - Random forest
   - Gradient boosting
   - Banister + boosting    : gradient boosting that also gets the fitted Banister prediction
 
-Run it:  python -m stravadash.ml            # your synced data in data/activities.json
+Note: efficiency is speed / heart rate, and the session's own speed is an input of the context models. They
+answer "how efficient will I be if I go at this pace?". Beating "Pace only" is what shows that training
+history adds something; the "load only" models use nothing but training load from before the day.
+
+Run it:  python -m stravadash.ml            # your data in data/activities.json
+         python -m stravadash.ml --sport Walk   # walks instead of runs
          python -m stravadash.ml --demo     # synthetic demo data (numbers are NOT real results)
 """
 
@@ -37,6 +43,8 @@ from sklearn.preprocessing import StandardScaler
 from . import metrics as m
 
 MIN_SESSIONS = 40
+# Shorter sessions are skipped (average HR is mostly warm-up). Everyday walks are short, hence the lower bar.
+MIN_DISTANCE_KM = {"Run": 2.0, "Walk": 1.0}
 FEATURES = [
     "fitness42", "fatigue7", "form", "ewma14", "ewma28",
     "load_3d", "load_7d", "load_28d", "days_since_last", "runs_last_7d",
@@ -68,13 +76,18 @@ def _ewm_prior(load: pd.Series, tau: float) -> pd.Series:
     return pd.Series(out, index=load.index)
 
 
-def build_dataset(activities: pd.DataFrame, hr_rest: float = 50, hr_max: float = 195) -> pd.DataFrame:
-    """One row per run with heart rate. Every load/history feature uses only data from before that day."""
-    runs = activities[(activities.sport == "Run") & activities.avg_hr.notna() & (activities.distance_km >= 2)]
+def build_dataset(activities: pd.DataFrame, hr_rest: float = 50, hr_max: float = 195,
+                  sport: str = "Run") -> pd.DataFrame:
+    """One row per session of `sport` with heart rate. Every load feature uses only data from before that day.
+
+    Runs and walks are never mixed: their efficiency is on different scales.
+    """
+    runs = activities[(activities.sport == sport) & activities.avg_hr.notna()
+                      & (activities.distance_km >= MIN_DISTANCE_KM[sport])]
     runs = runs.sort_values("date").reset_index(drop=True)
     if runs.empty:
         return pd.DataFrame(columns=["date", "name", "ef", *FEATURES])
-    # Load from ALL sports (a hard ride also tires you), but only runs are predicted.
+    # Load from ALL sports (a hard ride also tires you), but only `sport` is predicted.
     with_hr = activities.dropna(subset=["avg_hr"])
     load = daily_load(with_hr, hr_rest, hr_max)
     load = load.reindex(pd.date_range(load.index.min(), runs.date.max().normalize(), freq="D"), fill_value=0.0)
@@ -101,7 +114,7 @@ def build_dataset(activities: pd.DataFrame, hr_rest: float = 50, hr_max: float =
     out["runs_last_7d"] = [((day < d) & (day >= d - pd.Timedelta(days=7))).sum() for d in day]
     out["ef_last"] = out.ef.shift(1)
     out["ef_mean5"] = out.ef.shift(1).rolling(5, min_periods=1).mean()
-    doy = runs.date.dt.dayofyear
+    doy = runs.date.dt.day_of_year
     out["doy_sin"], out["doy_cos"] = np.sin(2 * np.pi * doy / 365.25), np.cos(2 * np.pi * doy / 365.25)
     out["_day_index"] = (day - load.index.min()).dt.days      # for the Banister model
     return out.dropna(subset=["ef_last"]).reset_index(drop=True)
@@ -150,7 +163,7 @@ def sklearn_models(seed: int = 0) -> dict:
     }
 
 
-MODEL_ORDER = ["Mean baseline", "Recent form (last 5 runs)", "Banister (fitted)",
+MODEL_ORDER = ["Mean baseline", "Recent form (last 5 sessions)", "Pace only (linear)", "Banister (fitted)",
                # same information as Banister (training load only) -> isolates the effect of model structure
                "Ridge (load only)", "Random forest (load only)", "Gradient boosting (load only)",
                # Banister's linear structure + extra context -> isolates the effect of extra information
@@ -163,8 +176,10 @@ def fit_predict_all(train: pd.DataFrame, test: pd.DataFrame, load: pd.Series, se
     """Fit every model on `train` only and return its predictions for `test`."""
     preds = {
         "Mean baseline": np.full(len(test), train.ef.mean()),
-        "Recent form (last 5 runs)": test.ef_mean5.to_numpy(),
+        "Recent form (last 5 sessions)": test.ef_mean5.to_numpy(),
     }
+    pace = clone(sklearn_models(seed)["Ridge regression"]).fit(train[["speed_m_min"]], train.ef)
+    preds["Pace only (linear)"] = pace.predict(test[["speed_m_min"]])
     ban = Banister().fit(train._day_index, train.ef, load)
     preds["Banister (fitted)"] = ban.predict(test._day_index)
     for name, model in sklearn_models(seed).items():
@@ -197,6 +212,7 @@ class Results:
     improvement_ci: tuple[float, float]   # 95% bootstrap CI of MAE reduction vs Banister (holdout)
     predictions: pd.DataFrame = field(repr=False)
     source: str = "your data"
+    sport: str = "Run"
 
     def decomposition(self) -> str:
         """Split the Banister -> best-model gain into 'extra information' vs 'flexible structure'."""
@@ -205,13 +221,19 @@ class Results:
         gb_load = mae["Gradient boosting (load only)"]
         gap = ban - best
         info = 100 * (ban - ctx) / gap if gap > 0 else float("nan")
+        if info > 100:
+            split = "extra information explains the whole gap to the best model"
+        else:
+            split = (f"about {info:.0f}% of the gap to the best model ({best:.2f}%) comes from extra information "
+                     f"and {100 - info:.0f}% from model structure")
+        pace = mae["Pace only (linear)"]
         verdict = ("so flexible structure alone did not help" if gb_load >= ban else
                    f"so structure alone cut error by {100 * (ban - gb_load) / ban:.0f}%")
         return (f"Fair comparison (same inputs): with training load only, gradient boosting scored {gb_load:.2f}% "
                 f"vs Banister's {ban:.2f}%, {verdict}. Giving Banister's linear "
-                f"structure the extra context (the run's distance, pace, climbing, season, recent efficiency) "
-                f"brought it to {ctx:.2f}%: about {info:.0f}% of the gap to the best model ({best:.2f}%) comes "
-                f"from extra information and {100 - info:.0f}% from model structure.")
+                f"structure the extra context (the session's distance, pace, climbing, season, recent efficiency) "
+                f"brought it to {ctx:.2f}%: {split}. Knowing only the session's own pace already gives {pace:.2f}%, "
+                f"so only an error below that is evidence that training history helps.")
 
     def headline(self) -> str:
         b = self.holdout.set_index("model")
@@ -230,10 +252,11 @@ def _scores(y, pred, mean_y):
 
 
 def evaluate(activities: pd.DataFrame, hr_rest: float = 50, hr_max: float = 195, test_frac: float = 0.25,
-             n_folds: int = 5, n_boot: int = 2000, seed: int = 0, source: str = "your data") -> Results:
-    data = build_dataset(activities, hr_rest, hr_max)
+             n_folds: int = 5, n_boot: int = 2000, seed: int = 0, source: str = "your data",
+             sport: str = "Run") -> Results:
+    data = build_dataset(activities, hr_rest, hr_max, sport)
     if len(data) < MIN_SESSIONS:
-        raise ValueError(f"Need at least {MIN_SESSIONS} runs with heart rate, found {len(data)}.")
+        raise ValueError(f"Need at least {MIN_SESSIONS} {sport.lower()}s with heart rate, found {len(data)}.")
     with_hr = activities.dropna(subset=["avg_hr"])
     load = daily_load(with_hr, hr_rest, hr_max)
     load = load.reindex(pd.date_range(load.index.min(), data.date.max().normalize(), freq="D"), fill_value=0.0)
@@ -272,17 +295,17 @@ def evaluate(activities: pd.DataFrame, hr_rest: float = 50, hr_max: float = 195,
     pred_df = pd.DataFrame({"date": test.date.to_numpy(), "name": test.name.to_numpy(),
                             "actual": test.ef.to_numpy(), **{k: v for k, v in preds.items()}})
     return Results(len(data), len(train), len(test), f"{test.date.min():%d %b %Y}", f"{test.date.max():%d %b %Y}",
-                   holdout, cv, best, ci, pred_df, source)
+                   holdout, cv, best, ci, pred_df, source, sport)
 
 
 def to_markdown(r: Results) -> str:
     t = r.holdout.merge(r.cv, on="model")
-    lines = [f"# Run-efficiency prediction ({r.source})", "",
+    lines = [f"# {r.sport}-efficiency prediction ({r.source})", "",
              f"**Headline:** {r.headline()}", "",
              f"**Was it fair?** {r.decomposition()}", "",
-             f"Sessions: {r.n_sessions} runs with heart rate · train {r.n_train} · held-out test {r.n_test} "
-             f"({r.test_start} – {r.test_end}). Target: metres per heartbeat. Best model chosen by 5-fold "
-             "expanding-window cross-validation on the training period only.", "",
+             f"Sessions: {r.n_sessions} {r.sport.lower()}s with heart rate · train {r.n_train} · "
+             f"held-out test {r.n_test} ({r.test_start} – {r.test_end}). Target: metres per heartbeat. "
+             "Best model chosen by 5-fold expanding-window cross-validation on the training period only.", "",
              "| Model | Hold-out MAE (% of mean) | RMSE | R² | vs Banister | vs mean baseline | CV MAE % (± sd) |",
              "|---|---|---|---|---|---|---|"]
     for _, row in t.iterrows():
@@ -296,6 +319,7 @@ def to_markdown(r: Results) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--demo", action="store_true", help="use synthetic demo data")
+    parser.add_argument("--sport", choices=sorted(MIN_DISTANCE_KM), default="Run")
     parser.add_argument("--hr-max", type=float, default=195)
     parser.add_argument("--hr-rest", type=float, default=50)
     parser.add_argument("--out", default="docs/ml_results.md")
@@ -307,10 +331,11 @@ def main() -> None:
         acts, source = demo.generate(weeks=104, end=date(2026, 11, 27)), "synthetic demo data – not real results"
     else:
         from .client import load_cache
-        acts, source = load_cache(), "my Strava data"
+        acts, source = load_cache(), "my data"
         if not acts:
-            raise SystemExit("No data/activities.json yet: run `python -m stravadash.sync` first (or use --demo).")
-    res = evaluate(m.to_dataframe(acts), args.hr_rest, args.hr_max, source=source)
+            raise SystemExit("No data/activities.json yet: run `python -m stravadash.sync` or "
+                             "`python -m stravadash.apple_health` first (or use --demo).")
+    res = evaluate(m.to_dataframe(acts), args.hr_rest, args.hr_max, source=source, sport=args.sport)
     md = to_markdown(res)
     print(md)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

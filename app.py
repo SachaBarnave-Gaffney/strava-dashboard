@@ -57,10 +57,10 @@ def sync() -> int:
 # --- sidebar -----------------------------------------------------------------
 with st.sidebar:
     st.header("Settings")
-    sources = ["Demo data", "My Strava data"]
+    sources = ["Demo data", "My data"]
     source = st.radio("Data source", sources, index=1 if DEFAULT_CACHE.exists() else 0)
 
-    if source == "My Strava data":
+    if source == "My data":
         if HAS_CREDS and st.button("Sync with Strava", width="stretch"):
             with st.spinner("Downloading activities…"):
                 try:
@@ -68,13 +68,13 @@ with st.sidebar:
                 except StravaError as e:
                     st.error(str(e))
         if not DEFAULT_CACHE.exists():
-            st.info("No local data yet. Follow the README to connect Strava, then run "
-                    "`python -m stravadash.sync`. Showing demo data meanwhile.")
+            st.info("No local data yet. Follow the README to connect Strava or import Apple Health walks. "
+                    "Showing demo data meanwhile.")
             source = "Demo data"
         elif not HAS_CREDS:
             st.caption("Add Strava credentials to `.env` to enable syncing.")
 
-    df_all = load_mine(DEFAULT_CACHE.stat().st_mtime) if source == "My Strava data" else load_demo()
+    df_all = load_mine(DEFAULT_CACHE.stat().st_mtime) if source == "My data" else load_demo()
     if df_all.empty:
         st.warning("No activities found.")
         st.stop()
@@ -119,20 +119,25 @@ left, right = st.columns(2)
 left.plotly_chart(charts.pace_trend(df), width="stretch")
 right.plotly_chart(charts.hr_zones(m.hr_zone_minutes(df, hr_max)), width="stretch")
 
-load = m.training_load(df, hr_rest, hr_max, until=pd.Timestamp(end))
+# Compute on the full history, then cut: otherwise the 42-day average would restart at the chosen start date.
+load = m.training_load(m.filter_activities(df_all, sports, end=end), hr_rest, hr_max, until=pd.Timestamp(end))
+load = load[load.date >= pd.Timestamp(start)]
 st.plotly_chart(charts.fitness_fatigue(load), width="stretch")
 st.plotly_chart(charts.form(load), width="stretch")
 
-left, right = st.columns([2, 3])
-with left:
-    st.subheader("Race predictor")
-    preds = m.race_predictions(df, today=pd.Timestamp(end))
-    if preds.empty:
-        st.caption("Needs at least one run of 3 km+ in the last 90 days.")
-    else:
-        st.dataframe(preds[["race", "time", "pace", "based_on"]], hide_index=True,
-                     width="stretch",
-                     column_config={"pace": "pace /km", "based_on": "based on"})
+if (df.sport == "Run").any():
+    left, right = st.columns([2, 3])
+    with left:
+        st.subheader("Race predictor")
+        preds = m.race_predictions(df, today=pd.Timestamp(end))
+        if preds.empty:
+            st.caption("Needs at least one run of 3 km+ in the last 90 days.")
+        else:
+            st.dataframe(preds[["race", "time", "pace", "based_on"]], hide_index=True,
+                         width="stretch",
+                         column_config={"pace": "pace /km", "based_on": "based on"})
+else:
+    right = st.container()      # no race times from walks or rides: use the full width
 with right:
     st.subheader("Recent activities")
     recent = df.sort_values("date", ascending=False).head(10).assign(
@@ -148,24 +153,26 @@ with right:
                  })
 
 @st.cache_data(show_spinner=False)
-def run_ml(activities: pd.DataFrame, hr_rest: float, hr_max: float, source: str):
+def run_ml(activities: pd.DataFrame, hr_rest: float, hr_max: float, source: str, sport: str):
     try:
-        return ml.evaluate(activities, hr_rest, hr_max, n_boot=1000, source=source), None
+        return ml.evaluate(activities, hr_rest, hr_max, n_boot=1000, source=source, sport=sport), None
     except ValueError as e:
         return None, str(e)
 
 
-st.subheader("Can training history predict how a run will feel?")
-st.caption("Predicts each run's aerobic efficiency (metres per heartbeat) from the training before it. "
-           "Models are trained on earlier runs and scored on the most recent 25 % they never saw.")
+ml_sport = "Walk" if "Walk" in sports and "Run" not in sports else "Run"
+st.subheader(f"Can training history predict how efficient a {ml_sport.lower()} will be?")
+st.caption(f"Predicts each {ml_sport.lower()}'s aerobic efficiency (metres per heartbeat) from the training before it "
+           "and the session's own pace, distance and climbing. "
+           "Models are trained on earlier sessions and scored on the most recent 25 % they never saw.")
 with st.spinner("Training models…"):
-    res, err = run_ml(df_all, hr_rest, hr_max, source)
+    res, err = run_ml(df_all, hr_rest, hr_max, source, ml_sport)
 if err:
     st.info(err)
 else:
     if source == "Demo data":
         st.warning("Demo data is synthetic, so these scores only show the method works. "
-                   "Switch to your own Strava data for real results.")
+                   "Switch to your own data for real results.")
     st.markdown(f"**{res.headline()}**")
     st.caption(res.decomposition())
     left, right = st.columns(2)
@@ -193,9 +200,10 @@ with st.expander("How the numbers are computed"):
   in the last 90 days and keeps the best prediction.
 - **HR zones** assign each activity's moving time to the zone of its average HR (% of max HR:
   <60, 60–70, 70–80, 80–90, >90). Per-second HR streams would be more precise.
-- **Efficiency prediction** uses only information available before each run (prior training load,
-  recent efficiency, the run's distance, duration, pace and climbing, time of year). The fitted
+- **Efficiency prediction** uses prior training load, recent efficiency, time of year, and the session's own
+  distance, duration, pace and climbing. Pace is part of the definition of efficiency, so compare every
+  model with "Pace only": training history helps only if it beats that. The fitted
   Banister model is `p0 + k1·fitness − k2·fatigue` with both time constants fitted by least squares.
   The best model is picked by 5-fold expanding-window cross-validation on the training period, then
-  scored once on the held-out runs; the 95 % interval comes from a paired bootstrap.
+  scored once on the held-out sessions; the 95 % interval comes from a paired bootstrap.
 """)

@@ -13,6 +13,7 @@ import requests
 TOKEN_URL = "https://www.strava.com/oauth/token"
 API_BASE = "https://www.strava.com/api/v3"
 DEFAULT_CACHE = Path("data/activities.json")
+APPLE_ID_PREFIX = "apple-"          # marks activities imported from Apple Health rather than Strava
 
 # Only the fields the dashboard uses, so the cache stays small and private-ish.
 KEEP_FIELDS = (
@@ -111,6 +112,10 @@ def load_cache(path: Path = DEFAULT_CACHE) -> list[dict]:
 def save_cache(activities: list[dict], path: Path = DEFAULT_CACHE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(activities, indent=1))
+
+
+def is_apple(activity: dict) -> bool:
+    return str(activity["id"]).startswith(APPLE_ID_PREFIX)
 
 
 def merge_activities(old: list[dict], new: list[dict]) -> list[dict]:

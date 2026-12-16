@@ -144,7 +144,11 @@ def riegel(time_s: float, from_km: float, to_km: float, exponent: float = RIEGEL
 
 def race_predictions(df: pd.DataFrame, lookback_days: int = 90, min_km: float = 3.0,
                      today: pd.Timestamp | None = None) -> pd.DataFrame:
-    """Best predicted time for each race distance from recent runs of at least `min_km`."""
+    """Best predicted time for each race distance from recent runs of at least `min_km`.
+
+    Other sports are ignored: a bike ride or a walk says nothing about race pace.
+    """
+    df = df[df.sport == "Run"]
     today = pd.Timestamp(today) if today is not None else df.date.max()
     recent = df[(df.date > today - pd.Timedelta(days=lookback_days)) & (df.distance_km >= min_km)]
     rows = []

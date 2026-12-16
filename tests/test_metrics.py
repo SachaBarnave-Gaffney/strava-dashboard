@@ -134,6 +134,14 @@ def test_race_predictions_ignore_old_runs(df):
     assert m.race_predictions(df, today=pd.Timestamp("2027-06-01")).empty
 
 
+def test_race_predictions_ignore_other_sports(df):
+    today = pd.Timestamp("2026-09-30")          # df also holds a 40 km ride, far faster than any run
+    runs_only = m.race_predictions(m.filter_activities(df, ["Run"]), today=today)
+    pd.testing.assert_frame_equal(m.race_predictions(df, today=today), runs_only)
+    walks = m.to_dataframe([act(9, "2026-09-20", 5, 60, hr=110, sport="Walk")])
+    assert m.race_predictions(walks, today=today).empty
+
+
 def test_totals(df):
     t = m.totals(m.filter_activities(df, ["Run"]))
     assert t["activities"] == 3 and t["distance_km"] == 35

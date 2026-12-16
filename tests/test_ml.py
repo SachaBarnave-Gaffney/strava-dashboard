@@ -75,3 +75,15 @@ def test_load_only_models_see_only_load_features():
 def test_too_little_data_raises(demo_df):
     with pytest.raises(ValueError, match="at least"):
         ml.evaluate(demo_df.iloc[:30])
+
+
+def test_walks_are_evaluated_separately_from_runs(demo_df):
+    """Relabel half the runs as walks: each sport must only see its own sessions."""
+    mixed = demo_df.copy()
+    runs = mixed.index[mixed.sport == "Run"]
+    mixed.loc[runs[::2], "sport"] = "Walk"
+    walks, rest = ml.build_dataset(mixed, sport="Walk"), ml.build_dataset(mixed, sport="Run")
+    assert set(walks.date).isdisjoint(rest.date)
+    res = ml.evaluate(mixed, n_boot=50, sport="Walk")
+    assert res.n_sessions == len(walks)
+    assert "walks with heart rate" in ml.to_markdown(res)
